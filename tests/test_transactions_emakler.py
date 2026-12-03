@@ -65,7 +65,7 @@ def test_trades_after_preamble_with_repeated_currency_columns():
 
 
 def test_same_currency_value_is_checked():
-    bad = TRADES.replace("4 000,00;PLN", "4 000,10;PLN")
+    bad = TRADES.replace("4 000,00;PLN", "4 001,00;PLN")
     with pytest.raises(ParseError, match="quantity x price"):
         parse_export(bad, spec("trades"), ACCOUNT, ref(), WARSAW)
 
@@ -153,4 +153,39 @@ def test_import_detects_cp1250_files_after_preamble(tmp_path, capsys):
 def test_broker_wording_is_not_taken_as_deposit():
     bad = "\n".join([CASH_HEADER, "16.06.2026 15:05:18;Zwrot prowizji za zlecenie nr 9;1,00", ""])
     with pytest.raises(ParseError, match="unknown operation text"):
+        parse_export(bad, spec("cash"), ACCOUNT, ref(), WARSAW)
+
+
+def test_rounded_average_price_is_tolerated_up_to_half_a_cent_per_unit():
+    # 74 units shown at 31,11 (rounded average of partial fills): value may be 74 x 0.005 lower.
+    ok = "\n".join([*PREAMBLE, "", TRADES_HEADER,
+        "30.12.2026 14:38:32;TESTCO;WWA-GPW;S;74;31,11;PLN;4,77;PLN;2 301,77;PLN", ""])
+    (sell,) = parse_export(ok, spec("trades"), ACCOUNT, ref(), WARSAW)
+    assert sell.amount == Decimal("2297.00")
+    bad = ok.replace("2 301,77", "2 301,70")
+    with pytest.raises(ParseError, match="quantity x price"):
+        parse_export(bad, spec("trades"), ACCOUNT, ref(), WARSAW)
+
+
+def test_linked_bank_account_flows_and_dividend_tax():
+    lines = "\n".join([*PREAMBLE, "", CASH_HEADER,
+        "28.10.2026 10:55:56;Przelew z r-ku R:12345678 w BM - wiecej informacji kolejnego dnia w eMakler "
+        ">Zlecenia > Historia finansowa (z 12345678-000000-101 na 00-000000-02);-209,00",
+        "28.10.2026 10:55:54;Podatek od dywidendy: DP: 2026-10-21 PLTEST000016 (TESTCO);;-49,00",
+        "28.10.2026 10:55:54;Dywidenda: DP: 2026-10-21 PLTEST000016 (TESTCO);;258,00",
+        "05.06.2026 09:58:58;Blokada środków pod zlecenie kupna nr 1;-8 733,93",
+        "05.06.2026 09:58:58;Uzn. konta podst. środkami z banku. Dysp. nr: 2;8 733,93",
+        "16.04.2026 16:46:06;Odblokowanie środków pod zlecenie nr 3 (modyfikacja);1 252,50",
+        ""])
+    txs = parse_export(lines, spec("cash"), ACCOUNT, ref(), WARSAW)
+    assert [(t.type, t.amount) for t in txs] == [
+        ("withdrawal", Decimal("-209.00")), ("tax", Decimal("-49.00")),
+        ("dividend", Decimal("258.00")), ("deposit", Decimal("8733.93"))]
+    assert txs[1].group_id == txs[2].group_id == "mbank_brokerage|OWNA-TEST-IKZE|div:PLTEST000016:2026-10-21"
+
+
+def test_transfer_to_broker_account_with_wrong_sign_fails():
+    bad = "\n".join([CASH_HEADER,
+        "28.10.2026 10:55:56;Przelew z r-ku R:12345678 w BM - wiecej informacji;209,00", ""])
+    with pytest.raises(ParseError):
         parse_export(bad, spec("cash"), ACCOUNT, ref(), WARSAW)

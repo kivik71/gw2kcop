@@ -37,7 +37,7 @@ _REQUIRED_COLUMNS = {
     "valuations": {"date", "value"},
 }
 _CHECK_KEYS = {"gross_equals_qty_price_fx", "fee_only_same_currency", "balance_chain",
-               "equals", "total_sums"}
+               "equals", "total_sums", "price_is_rounded_average"}
 _RULE_KEYS = {"pattern", "direction", "type", "group"}
 # "ignore": a recognised row that is not written (its effect comes from another export).
 # "buy"/"sell": a trade settlement described in the text (quantity and price captured by the pattern).

@@ -38,3 +38,6 @@ currency = "Waluta[3]"
 # Wartość - fee (sell), so Wartość is before fee.
 gross_equals_qty_price_fx = true
 fee_only_same_currency = false
+# Owner export 2026-12: an order filled in parts shows "Kurs" as the rounded average price,
+# so Wartość may differ from Liczba x Kurs by up to half a cent per unit.
+price_is_rounded_average = true

@@ -60,9 +60,28 @@ pattern = '^WYC\.BK: \d+ POZ: \d+ '
 direction = "credit"
 type = "deposit"              # transfer from a bank account; internal transfers: plan 2.4
 
+[[rules]]
+pattern = '^Podatek od dywidendy: DP: (?P<dp>\S+) (?P<isin>[A-Z]{2}[A-Z0-9]{9}[0-9]) \('
+direction = "debit"
+type = "tax"
+group = "div:{isin}:{dp}"
+
+# Accounts linked to a bank current account (owner 2026-12-03): cash is taken from the
+# bank when a buy order is placed and unused cash (cancelled orders, dividends) goes back
+# to the bank the same day. Both are flows between the broker account and the bank.
+[[rules]]
+pattern = '^Uzn\. konta podst\. środkami z banku\. Dysp\. nr: \d+$'
+direction = "credit"
+type = "deposit"
+
+[[rules]]
+pattern = '^Przelew z r-ku R:\d+ w BM - '
+direction = "debit"
+type = "withdrawal"           # back to the linked bank account
+
 # Deposit titles are free text. Broker wording not listed above must not end up here
 # as a deposit, so texts starting with typical broker words stop the import instead.
 [[rules]]
-pattern = '^(?!(?:Odblokowanie|Blokada|WYC|Dywidenda|Podatek|Opłata|Prowizja|Odsetki|Zwrot|Korekta)\b).'
+pattern = '^(?!(?:Odblokowanie|Blokada|WYC|Dywidenda|Podatek|Opłata|Prowizja|Odsetki|Zwrot|Korekta|Przelew z r-ku|Uzn)\b).'
 direction = "credit"
 type = "deposit"              # free-text deposit titles; internal transfers: plan 2.4

@@ -24,6 +24,7 @@ from gw2kcop.transactions.reference import Reference
 
 MAX_ERRORS = 30
 CENT = Decimal("0.01")
+HALF_CENT = Decimal("0.005")
 
 
 class ParseError(ValueError):
@@ -165,7 +166,10 @@ def _trades(ctx: _Ctx, rows) -> list[Transaction]:
         # Without a rate column a cross-currency value cannot be recomputed; it is taken as exported.
         if spec.checks.get("gross_equals_qty_price_fx") and ("fx_rate" in cols or price_currency == currency):
             expected = qty * price * (fx if fx is not None else Decimal(1))
-            if abs(expected - gross) > CENT:
+            # A price shown as the rounded average of partial fills may be off by half a cent
+            # per unit, so the value can differ by up to quantity x 0.005 (plus value rounding).
+            tolerance = CENT + (qty * HALF_CENT if spec.checks.get("price_is_rounded_average") else 0)
+            if abs(expected - gross) > tolerance:
                 ctx.fail(line, f"value {gross} != quantity x price x rate ({expected.quantize(CENT)})")
                 continue
         if "fee_currency" in cols and row[cols["fee_currency"]] != currency:

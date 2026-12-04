@@ -28,14 +28,28 @@ class FakeFrame:
         return self.close
 
 
-def fake_yf(data, currency=None, calls=None):
-    """data: symbol -> [(day, close)]; currency: symbol -> code (default EUR)."""
+class FakeSeries:
+    def __init__(self, rows):
+        self.index = [datetime.fromisoformat(d).replace(tzinfo=timezone.utc) for d, _ in rows]
+        self.values = [v for _, v in rows]
+
+    def __len__(self):
+        return len(self.index)
+
+    def __iter__(self):
+        return iter(self.values)
+
+
+def fake_yf(data, currency=None, calls=None, splits=None):
+    """data: symbol -> [(day, close)]; currency: symbol -> code (default EUR);
+    splits: symbol -> [(ex-date, ratio)]."""
     calls = [] if calls is None else calls
 
     class Ticker:
         def __init__(self, symbol):
             self.symbol = symbol
             self.history_metadata = {}
+            self.splits = FakeSeries((splits or {}).get(symbol, []))
 
         def history(self, start, end, **kwargs):
             assert kwargs["auto_adjust"] is False
@@ -52,6 +66,14 @@ def test_yahoo_fetch_converts_pence_and_skips_gaps():
     yf = fake_yf({"AIAG.L": [("2026-01-02", 1234.5), ("2026-01-05", math.nan)]}, {"AIAG.L": "GBp"})
     currency, rows = yahoo.fetch("AIAG.L", date(2026, 1, 1), date(2026, 1, 31), yf=yf)
     assert currency == "GBP" and rows == [(date(2026, 1, 2), Decimal("12.345000"))]
+
+
+def test_yahoo_fetch_undoes_split_adjustment():
+    yf = fake_yf({"TEST.DE": [("2026-10-23", 4.5), ("2026-10-26", 4.6), ("2026-10-27", 4.4)]},
+                 splits={"TEST.DE": [("2026-10-27", 80.0), ("2020-01-02", 2.0)]})
+    _, rows = yahoo.fetch("TEST.DE", date(2026, 10, 1), date(2026, 10, 31), yf=yf)
+    assert rows == [(date(2026, 10, 23), Decimal(360)), (date(2026, 10, 26), Decimal(368)),
+                    (date(2026, 10, 27), Decimal("4.4"))]
 
 
 def test_yahoo_fetch_reports_errors():

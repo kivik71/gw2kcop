@@ -16,7 +16,7 @@ never stores passwords.
 | `gw2kcop config init` | create the configuration file (paths, time zone) |
 | `gw2kcop prepare RRRR-MM` | create export folders for a month: `RRRR-MM/<account_id>/` (`--start` for full histories) |
 | `gw2kcop transactions import RRRR-MM` | parse a month's exports, deduplicate, append new rows to `transactions.csv` (`--dry-run` to check only) |
-| `gw2kcop transactions opening` | add manual opening balances from `opening_balances.csv` |
+| `gw2kcop transactions opening` | add manual opening balances (`opening_balances.csv`) and share splits (`splits.csv`) |
 | `gw2kcop fx` | download NBP table A average rates (api.nbp.pl, no key) into `fx_rates.csv` (columns `date,base_currency,currency,rate,source,table`; NBP rows have base PLN, other sources can be added later): every foreign currency in `transactions.csv`, from the day after the last known rate to today (`--currencies`, `--from`, `--to`, `--dry-run`) |
 | `gw2kcop prices download` | download daily closing prices from Yahoo into `prices.csv` (optional: `pip install yfinance`) for instruments with `price_source=yahoo` (`--tickers`, `--from`, `--to`, `--dry-run`) |
 | `gw2kcop prices import FILE --ticker T` | add a fund's price history exported by hand (BAMOSZ CSV) to `prices.csv` (`--dry-run`) |
@@ -87,6 +87,15 @@ Positions bought before the history an export can show (and cash at the start) g
 `gw2kcop transactions opening` (`--dry-run` checks only). See
 `src/gw2kcop/transactions/opening.py` for the columns. Rows get type `opening_balance`:
 a position has its quantity at average cost and amount 0; a cash row has only the amount.
+
+## Share splits
+Broker exports do not always show a split, so it goes into `<data>/splits.csv`
+(`date,instrument,old_units,new_units,note`; `date` = ex-date, e.g. `1,80` for 1 unit -> 80).
+`gw2kcop transactions opening` adds one `split` row per account that held the instrument
+before the ex-date: `quantity` = extra units, amount 0, no price, so the cost stays the same.
+Run it after the imports. If older history is imported later, rebuild `transactions.csv`.
+`prices download` multiplies Yahoo's split-adjusted closes before an ex-date back by the
+ratio, so prices match the units held on each day.
 
 ## Prices
 `<data>/prices.csv` has the columns `date,ticker,price,currency,source`; `date` is the real

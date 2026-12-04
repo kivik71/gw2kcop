@@ -91,3 +91,56 @@ def test_schema_rules():
                 dict(amount=Decimal(5), quantity=Decimal(1))):
         with pytest.raises(TransactionsError):
             validate(Transaction(**base, **bad))
+
+
+SPLITS = "date,instrument,old_units,new_units,note\n"
+
+
+def tx_row(key, day, qty):
+    return {"key": key, "date": day, "timestamp_utc": "", "account_id": "OWNA-TEST",
+            "institution": "erste_brokerage", "type": "buy", "instrument": "WSE:TEST",
+            "isin": "", "quantity": qty, "price": "1", "price_currency": "PLN", "amount": "-" + qty,
+            "currency": "PLN", "fee": "", "description": "", "source_id": key, "group_id": "",
+            "source_file": "f.csv", "imported_at": "2026-12-01T00:00:00Z"}
+
+
+def write_master(data, rows):
+    from gw2kcop.transactions.master import COLUMNS
+    out = io.StringIO()
+    w = csv.DictWriter(out, fieldnames=COLUMNS, lineterminator="\n")
+    w.writeheader()
+    w.writerows(rows)
+    (data / "transactions.csv").write_text(out.getvalue(), encoding="utf-8")
+
+
+def test_split_adds_extra_units_before_ex_date_only(tmp_path, capsys):
+    cfg, data = setup(tmp_path, "")
+    (data / "opening_balances.csv").unlink()
+    write_master(data, [tx_row("a", "2025-12-08", "4"), tx_row("b", "2026-10-27", "1")])
+    (data / "splits.csv").write_text(SPLITS + "2026-10-27,WSE:TEST,1,80,issuer notice\n", encoding="utf-8")
+    assert main(["--config", str(cfg), "transactions", "opening", "--dry-run"]) == 0
+    assert "would add 1, already known 0 (split)" in capsys.readouterr().out
+    assert main(["--config", str(cfg), "transactions", "opening"]) == 0
+    out = capsys.readouterr().out
+    assert "extra units 316" in out and "added 1, already known 0 (split)" in out
+    rows = list(csv.DictReader(io.StringIO((data / "transactions.csv").read_text(encoding="utf-8"))))
+    split = rows[-1]
+    assert (split["key"], split["type"], split["quantity"], split["amount"], split["price"], split["isin"]) == (
+        "erste_brokerage|OWNA-TEST|split:WSE:TEST:2026-10-27", "split", "316", "0", "", "PLTEST000016")
+    assert split["description"] == "split 1:80: issuer notice"
+    assert main(["--config", str(cfg), "transactions", "opening"]) == 0
+    assert "added 0, already known 1 (split)" in capsys.readouterr().out
+
+
+def test_reverse_split_and_bad_rows(tmp_path, capsys):
+    cfg, data = setup(tmp_path, "")
+    write_master(data, [tx_row("a", "2025-01-02", "30")])
+    (data / "splits.csv").write_text(SPLITS + "2025-06-02,WSE:TEST,10,1,\n", encoding="utf-8")
+    assert main(["--config", str(cfg), "transactions", "opening"]) == 0
+    assert "extra units -27" in capsys.readouterr().out
+    (data / "splits.csv").write_text(SPLITS + "02.06.2025,WSE:NONE,0,1,\n2025-06-02,WSE:TEST,2,2,\n",
+                                     encoding="utf-8")
+    assert main(["--config", str(cfg), "transactions", "opening"]) != 0
+    out = capsys.readouterr().out
+    for message in ("YYYY-MM-DD", "not a ticker", "must be a number > 0", "not a split"):
+        assert message in out, message

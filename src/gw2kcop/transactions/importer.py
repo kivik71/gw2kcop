@@ -246,10 +246,10 @@ def _import_valuations(path: Path, text: str, spec: FormatSpec, account: Account
     try:
         parsed = valuations.parse_valuations(text, spec, account)
         if dry_run:
-            result.added, result.skipped = valuations.count_new(config.data_dir, parsed.rows)
+            result.added, result.skipped, changes = valuations.count_new(config.data_dir, parsed.rows)
             result.status = "checked"
         else:
-            result.added, result.skipped = valuations.merge(config.data_dir, parsed.rows, path.name)
+            result.added, result.skipped, changes = valuations.merge(config.data_dir, parsed.rows, path.name)
             result.status = "imported"
     except ParseError as exc:
         result.message = "\n".join(exc.errors[:30])
@@ -258,8 +258,10 @@ def _import_valuations(path: Path, text: str, spec: FormatSpec, account: Account
         result.message = str(exc)
         return result
     result.target = valuations.FILE_NAME
+    notes = [valuations.change_note(changes)]
     if parsed.intraday_skipped:
-        result.note = f"{parsed.intraday_skipped} row(s) with today's time not stored (day not closed)"
+        notes.append(f"{parsed.intraday_skipped} row(s) with today's time not stored (day not closed)")
+    result.note = "\n    ".join(n for n in notes if n)
     if result.status == "imported":
         result.moved_to = _move_done(path)
     return result

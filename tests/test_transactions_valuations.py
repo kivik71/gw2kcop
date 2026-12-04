@@ -11,8 +11,7 @@ from gw2kcop.accounts import Account
 from gw2kcop.cli import main
 from gw2kcop.transactions.engine import ParseError
 from gw2kcop.transactions.formats import FormatError, builtin_specs, parse_spec
-from gw2kcop.transactions.master import TransactionsError
-from gw2kcop.transactions.valuations import merge, parse_valuations
+from gw2kcop.transactions.valuations import change_note, merge, parse_valuations
 
 ACCOUNT = Account("OWNA-TEST", "mbank_brokerage", "owna", "", "Test", "brokerage", "PLN", True, "parser")
 HEADER = "Data;Wycena całkowita PLN"
@@ -50,17 +49,21 @@ def test_parse_fails_closed(line, message):
         parse_valuations(bad, spec(), ACCOUNT)
 
 
-def test_merge_same_value_known_changed_value_stops(tmp_path):
+def test_merge_same_value_known_changed_value_replaced(tmp_path):
     rows = parse_valuations(EXPORT, spec(), ACCOUNT).rows
-    assert merge(tmp_path, rows, "a.csv") == (4, 0)
-    assert merge(tmp_path, rows, "b.csv") == (0, 4)
+    assert merge(tmp_path, rows, "a.csv") == (4, 0, [])
+    assert merge(tmp_path, rows, "b.csv") == (0, 4, [])
     text = (tmp_path / "broker_valuations.csv").read_text(encoding="utf-8")
     assert text.splitlines()[0] == "date,account_id,value_pln,source_file"
     assert "2026-01-02,OWNA-TEST,1300.12345678,a.csv" in text and "2025-12-31,OWNA-TEST,1234.5,a.csv" in text
     changed = parse_valuations(EXPORT.replace("1300,12345678", "1300,13"), spec(), ACCOUNT).rows
-    with pytest.raises(TransactionsError, match="changed values"):
-        merge(tmp_path, changed, "c.csv")
-    assert (tmp_path / "broker_valuations.csv").read_text(encoding="utf-8") == text
+    added, known, changes = merge(tmp_path, changed, "c.csv")
+    assert (added, known) == (1, 3)
+    assert changes == ["OWNA-TEST 2026-01-02: 1300.12345678 -> 1300.13"]
+    text = (tmp_path / "broker_valuations.csv").read_text(encoding="utf-8")
+    assert "2026-01-02,OWNA-TEST,1300.13,c.csv" in text and "1300.12345678" not in text
+    assert len(text.splitlines()) == 5  # header + 4 rows: replaced, not duplicated
+    assert "changed by the broker, newer kept" in change_note(changes)
 
 
 def test_valuations_spec_needs_pln():
